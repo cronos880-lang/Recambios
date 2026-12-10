@@ -161,6 +161,10 @@
         <div class="list-add-shop-title">Página web donde comprarás la pieza</div>
         <p class="list-add-shop-hint">Selecciona la tienda concreta. Se guardará en la lista junto con la foto y la cantidad.</p>
         <div id="listAddShops" class="list-add-shops" role="radiogroup" aria-label="Tienda para este recambio"></div>
+        <label class="list-add-shipping hidden" id="listAddShippingLabel">Gastos de envío de la tienda (€) — opcional
+          <input id="listAddShipping" type="text" inputmode="decimal" maxlength="12" placeholder="Ej. 4,95">
+          <small class="shopping-muted">Se aplican una sola vez por tienda y lista. También puedes cambiarlos más tarde.</small>
+        </label>
         <label>Cantidad a comprar<input id="listAddQuantity" type="number" min="1" max="100000" step="1" value="1" required></label>
         <div class="msg" id="listAddMessage" role="status"></div>
       </div>

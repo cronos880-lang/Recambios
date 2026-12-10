@@ -99,3 +99,22 @@
 .list-add-hover-preview small{font-size:10px;color:#a9bfd7;line-height:1.5;overflow-wrap:anywhere}
 .list-add-no-matches{padding:20px 13px;color:#b9cee0;font-size:12px}
 @media(max-width:580px){.list-add-article-popup{grid-template-columns:minmax(0,1fr) 130px}.list-add-hover-preview{padding:8px}.list-add-hover-frame{height:110px}.list-add-option-thumb{width:42px;height:42px}}
+
+/* Precios manuales por tienda y costes de compra. */
+.price-label{font-size:12px;line-height:1.55;color:#92d2b8;font-weight:750;display:block;margin-top:5px}
+.shop-field{grid-template-columns:130px minmax(0,1fr) 160px auto}
+.shop-field label{min-width:0}
+.list-add-shipping{display:block;max-width:330px}
+.list-add-shipping.hidden{display:none!important}
+.shopping-shipping{margin-top:19px;border:1px solid #3b536b;border-radius:12px;padding:17px;background:#182637;display:grid;gap:12px}
+.shopping-shipping h3{margin:0 0 2px;font-size:15px}
+.shopping-shipping-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-top:1px solid #34495c;padding:9px 0}
+.shopping-shipping-row>span{font-size:13px;font-weight:700;min-width:160px}
+.shopping-shipping-row label{font-size:11px;color:#afc4d9}
+.shopping-shipping-row input{width:125px;margin-left:10px;padding:9px 10px;border:1px solid #496883;background:#111b2b;border-radius:8px;color:#f0f5ff}
+.shopping-line-controls input{max-width:100px}
+.line-subtotal{font-weight:700;font-size:12px;color:#a6e2c9}
+.shopping-totals{display:grid;gap:9px;margin:6px 0 18px;padding:18px;border:1px solid #447c91;border-radius:12px;background:#15313c;color:#d9ebf6;font-size:13px}
+.shopping-totals strong{font-size:20px}
+.shopping-totals-warning{color:#ffd39e}
+@media(max-width:740px){.shop-field{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}.shop-field .btn{grid-column:2;justify-self:end}}
