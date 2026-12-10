@@ -1,12 +1,12 @@
-# Recambios — última entrega V0.2.8 (Mis Listas)
+# Recambios — última entrega V0.2.9 (Mis Listas)
 
-Esta rama (`desarrollo-v0.2.8-mis-listas`) contiene la **V0.2.8 más reciente**, con todo lo necesario para **generar el instalador en Windows**. La rama `main` conserva la V0.2.6 estable y recuperable.
+Esta rama (`desarrollo-v0.2.8-mis-listas`) contiene la **V0.2.9 más reciente**, con todo lo necesario para **generar el instalador en Windows**. La rama `main` conserva la V0.2.6 estable y recuperable.
 
-**[Descargar V0.2.8 COMPLETA — proyecto para instalador Windows](https://github.com/cronos880-lang/Recambios/blob/desarrollo-v0.2.8-mis-listas/entregas/Recambios_V0_2_8_COMPLETA_Instalador_Windows.zip?raw=true)**
+**[Descargar V0.2.9 COMPLETA — proyecto para instalador Windows](https://github.com/cronos880-lang/Recambios/blob/desarrollo-v0.2.8-mis-listas/entregas/Recambios_V0_2_9_COMPLETA_Instalador_Windows.zip?raw=true)**
 
 > El ZIP contiene código fuente, interfaz y scripts de compilación. No contiene un EXE precompilado: debes crear el instalador en tu ordenador Windows con `CREAR_INSTALADOR_WINDOWS.bat` (Python 3.11/3.12 x64, Inno Setup 6). El EXE resultante no tendrá firma digital. La compilación y el instalador no están validados todavía en Windows.
 
-## Cambios en V0.2.8
+## Cambios en V0.2.9
 
 - «Mis Listas»: crear, renombrar y eliminar listas de compra independientes del catálogo.
 - Cantidades por lista y fotografía de la pieza.
@@ -20,11 +20,11 @@ Esta rama (`desarrollo-v0.2.8-mis-listas`) contiene la **V0.2.8 más reciente**,
 
 **Lee primero `GUIA_CAMBIO_V026_A_V028.txt`.**
 
-La V0.2.8 instalada utiliza la misma ubicación de datos que V0.2.6:
+La V0.2.9 instalada utiliza la misma ubicación de datos que V0.2.6:
 
 `%LOCALAPPDATA%\Recambios\Datos`
 
-La prueba portátil V0.2.8 guardaba en otra carpeta:
+La prueba portátil V0.2.9 guardaba en otra carpeta:
 
 `%LOCALAPPDATA%\Recambios_Pruebas\Datos`
 
@@ -34,6 +34,6 @@ Se conserva el `AppId` de Inno Setup de V0.2.6, por lo que también puedes insta
 
 ## Estado y seguridad
 
-Versión: **V0.2.8 desarrollada y publicada como código instalable**. Pruebas automáticas de Python, JavaScript, SQLite y copias ZIP satisfactorias. **Pendiente de comprobar la compilación real y el funcionamiento del instalador en Windows**; la publicación no equivale a aprobación oficial del usuario.
+Versión: **V0.2.9 desarrollada y publicada como código instalable**. Pruebas automáticas de Python, JavaScript, SQLite y copias ZIP satisfactorias. **Pendiente de comprobar la compilación real y el funcionamiento del instalador en Windows**; la publicación no equivale a aprobación oficial del usuario.
 
 No hay inventarios personales, fotografías ni bases de datos de usuario incluidos en el repositorio. Ninguna aplicación de la Suite de Programas ha sido modificada.

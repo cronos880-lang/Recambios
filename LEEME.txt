@@ -1,7 +1,7 @@
-RECAMBIOS V0.2.8 — PROGRAMA COMPLETO PARA WINDOWS
+RECAMBIOS V0.2.9 — PROGRAMA COMPLETO PARA WINDOWS
 
 Versión más reciente entregada; compilación Windows pendiente de ejecutar en el PC.
-Base técnica: V0.2.6 instalada; incorpora las funciones de Mis Listas de V0.2.7 y selección de tienda/fotografía de V0.2.8.
+Base técnica: V0.2.6 instalada; incorpora las funciones de Mis Listas de V0.2.7 y selección de tienda/fotografía de V0.2.9.
 
 El paquete incluye el código completo y CREAR_INSTALADOR_WINDOWS.bat para crear el EXE instalable.
 Lee primero GUIA_CAMBIO_V026_A_V028.txt, especialmente su sección de copias de seguridad.
@@ -13,4 +13,4 @@ Carpeta de datos de la aplicación instalada:
 Carpeta de datos de pruebas portátiles anteriores:
   %LOCALAPPDATA%\Recambios_Pruebas\Datos
 
-La V0.2.8 usa la PRIMERA carpeta. La segunda NO se mezcla automáticamente.
+La V0.2.9 usa la PRIMERA carpeta. La segunda NO se mezcla automáticamente.

@@ -31,7 +31,7 @@ from urllib.parse import urljoin, urlsplit, unquote, parse_qs
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from zipfile import ZipFile, ZIP_DEFLATED, BadZipFile
 
-VERSION = 'V0.2.8-precios-prueba'
+VERSION = 'V0.2.9'
 ON_DESKTOP_EXIT = None  # Instalador WebView2: cierre nativo si se solicita /api/salir.
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ['INVENTARIO_PRO10_DATA_DIR']).expanduser().resolve() if os.environ.get('INVENTARIO_PRO10_DATA_DIR') else HERE / 'Datos'
@@ -1065,6 +1065,9 @@ def restore_backup(archive_bytes, options=None, huella=None):
                         rows = db.execute('SELECT foto FROM lista_lineas WHERE lista_id=?', (target,)).fetchall()
                         old_photos_to_remove.update(r['foto'] for r in rows if r['foto'])
                         db.execute('DELETE FROM lista_lineas WHERE lista_id=?', (target,))
+                        # El envío pertenece a la lista, no a las piezas. Para
+                        # sobrescribir hay que limpiar también los envíos previos.
+                        db.execute('DELETE FROM lista_envios WHERE lista_id=?', (target,))
                         list_mapping[source_id] = target
                     else:
                         cur = db.execute('INSERT INTO listas_compra(nombre,creado) VALUES (?,?)', (name, now()))

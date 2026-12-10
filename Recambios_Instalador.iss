@@ -1,5 +1,5 @@
 #define MyAppName "Recambios"
-#define MyAppVersion "0.2.8"
+#define MyAppVersion "0.2.9"
 #define MyAppExeName "Recambios.exe"
 
 [Setup]
@@ -14,7 +14,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 UsePreviousAppDir=yes
 OutputDir=salida_instalador
-OutputBaseFilename=Recambios_Instalador_V0_2_8_Windows
+OutputBaseFilename=Recambios_Instalador_V0_2_9_Windows
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
