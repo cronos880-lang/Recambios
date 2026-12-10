@@ -10,6 +10,7 @@ import webbrowser
 import base64
 import binascii
 import hashlib
+from decimal import Decimal, InvalidOperation
 from datetime import datetime
 from contextlib import contextmanager, closing
 from html import unescape
@@ -30,7 +31,7 @@ from urllib.parse import urljoin, urlsplit, unquote, parse_qs
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from zipfile import ZipFile, ZIP_DEFLATED, BadZipFile
 
-VERSION = 'V0.2.8'
+VERSION = 'V0.2.8-precios-prueba'
 ON_DESKTOP_EXIT = None  # Instalador WebView2: cierre nativo si se solicita /api/salir.
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ['INVENTARIO_PRO10_DATA_DIR']).expanduser().resolve() if os.environ.get('INVENTARIO_PRO10_DATA_DIR') else HERE / 'Datos'
@@ -91,7 +92,8 @@ def setup():
             articulo_id INTEGER NOT NULL REFERENCES articulos(id) ON DELETE CASCADE,
             tienda TEXT NOT NULL DEFAULT '',
             url TEXT NOT NULL,
-            principal INTEGER NOT NULL DEFAULT 0
+            principal INTEGER NOT NULL DEFAULT 0,
+            precio_centimos INTEGER
           );
           CREATE TABLE IF NOT EXISTS listas_compra (
             id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, creado TEXT NOT NULL
@@ -112,7 +114,14 @@ def setup():
             foto TEXT NOT NULL DEFAULT '',
             enlaces_json TEXT NOT NULL DEFAULT '[]',
             cantidad INTEGER NOT NULL CHECK(cantidad >= 1 AND cantidad <= 100000),
-            creado TEXT NOT NULL
+            creado TEXT NOT NULL,
+            precio_centimos INTEGER
+          );
+          CREATE TABLE IF NOT EXISTS lista_envios (
+            lista_id INTEGER NOT NULL REFERENCES listas_compra(id) ON DELETE CASCADE,
+            dominio TEXT NOT NULL,
+            envio_centimos INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(lista_id, dominio)
           );
           CREATE INDEX IF NOT EXISTS idx_lineas_lista ON lista_lineas(lista_id);
           CREATE TABLE IF NOT EXISTS ajustes (
@@ -123,6 +132,11 @@ def setup():
         # Una instalación nueva comienza sin ningún inventario.
         # Las instalaciones existentes conservan sus inventarios y artículos.
         # La selección se repara bajo demanda en get_active_inventory_id().
+        # Migra V0.2.8 sin borrar catálogos ni listas previos.
+        for tabla in ('enlaces', 'lista_lineas'):
+            columnas = {r['name'] for r in db.execute(f'PRAGMA table_info({tabla})')}
+            if 'precio_centimos' not in columnas:
+                db.execute(f'ALTER TABLE {tabla} ADD COLUMN precio_centimos INTEGER')
         db.commit()
 
 
@@ -337,8 +351,38 @@ def row_to_item(db, row):
     result.pop('cantidad', None)
     result.pop('controlar_stock', None)
     result['enlaces'] = [dict(x) for x in db.execute(
-        'SELECT id,tienda,url,principal FROM enlaces WHERE articulo_id=? ORDER BY principal DESC,id', (row['id'],))]
+        'SELECT id,tienda,url,principal,precio_centimos FROM enlaces WHERE articulo_id=? ORDER BY principal DESC,id', (row['id'],))]
     return result
+
+
+def dinero_centimos(value, nombre='Precio', permitir_vacio=True):
+    """Importe EUR exacto a céntimos (hasta 100.000 €), sin redondeo silencioso."""
+    if value is None or value == '':
+        if permitir_vacio:
+            return None
+        raise ValueError(f'{nombre} obligatorio.')
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+        raise ValueError(f'{nombre} inválido.')
+    try:
+        amount = Decimal(str(value).strip().replace(',', '.'))
+    except InvalidOperation as exc:
+        raise ValueError(f'{nombre} inválido.') from exc
+    if not amount.is_finite() or amount < 0 or amount > 100000 or amount.as_tuple().exponent < -2:
+        raise ValueError(f'{nombre} debe ser positivo y tener como máximo dos decimales (0–100.000 €).')
+    cents = amount * 100
+    if cents != cents.to_integral_value():
+        raise ValueError(f'{nombre} debe tener como máximo dos decimales.')
+    return int(cents)
+
+
+def validar_centimos(value, nombre='Precio'):
+    if value is not None and (type(value) is not int or value < 0 or value > 10000000):
+        raise ValueError(f'{nombre} inválido en la copia de seguridad.')
+    return value
+
+
+def dominio_tienda(url):
+    return (urlsplit(check_external_url(url)).hostname or '').lower().removeprefix('www.')
 
 
 def str_field(x, key, maxsize=300):
@@ -477,7 +521,7 @@ def save_item(inventory_id, data, item_id=None):
         url = str_field(link, 'url', 2000)
         if not url:
             continue
-        validated.append((str_field(link, 'tienda', 100), check_external_url(url)))
+        validated.append((str_field(link, 'tienda', 100), check_external_url(url), dinero_centimos(link.get('precio'), 'Precio de tienda')))
     photo = decode_photo(data.get('foto_data'))
     remove_photo = data.get('quitar_foto') is True
     new_photo = ''
@@ -505,9 +549,9 @@ def save_item(inventory_id, data, item_id=None):
                     (inventory_id, title, *fields.values(), new_photo, now(), now()))
                 item_id = cur.lastrowid
             db.execute('DELETE FROM enlaces WHERE articulo_id=?', (item_id,))
-            for j, (shop, url) in enumerate(validated):
-                db.execute('INSERT INTO enlaces(articulo_id,tienda,url,principal) VALUES (?,?,?,?)',
-                           (item_id, shop, url, int(j == 0)))
+            for j, (shop, url, cents) in enumerate(validated):
+                db.execute('INSERT INTO enlaces(articulo_id,tienda,url,principal,precio_centimos) VALUES (?,?,?,?,?)',
+                           (item_id, shop, url, int(j == 0), cents))
             db.commit()
             row = db.execute('SELECT * FROM articulos WHERE id=?', (item_id,)).fetchone()
             result = row_to_item(db, row)
@@ -598,10 +642,12 @@ def shopping_list_detail(lista_id):
             entry['enlaces'] = json.loads(entry.pop('enlaces_json'))
             entry['foto_url'] = '/api/foto/' + entry.pop('foto') if row['foto'] else ''
             rows.append(entry)
-        return {'lista': dict(lista), 'lineas': rows}
+        envios = [dict(r) for r in db.execute(
+            'SELECT dominio,envio_centimos FROM lista_envios WHERE lista_id=? ORDER BY dominio', (lista_id,))]
+        return {'lista': dict(lista), 'lineas': rows, 'envios': envios}
 
 
-def add_shopping_line(lista_id, inventario_id, articulo_id, cantidad, url_compra=None):
+def add_shopping_line(lista_id, inventario_id, articulo_id, cantidad, url_compra=None, envio=None):
     validar_id(lista_id, 'Lista')
     validar_id(inventario_id, 'Inventario')
     validar_id(articulo_id, 'Artículo')
@@ -614,8 +660,8 @@ def add_shopping_line(lista_id, inventario_id, articulo_id, cantidad, url_compra
         row = db.execute('SELECT * FROM articulos WHERE id=? AND inventario_id=?', (articulo_id, inventario_id)).fetchone()
         if row is None:
             raise ValueError('El artículo no existe en ese inventario.')
-        links = [dict(tienda=r['tienda'], url=r['url']) for r in db.execute(
-            'SELECT tienda,url FROM enlaces WHERE articulo_id=? ORDER BY principal DESC,id', (articulo_id,))]
+        links = [dict(tienda=r['tienda'], url=r['url'], precio_centimos=r['precio_centimos']) for r in db.execute(
+            'SELECT tienda,url,precio_centimos FROM enlaces WHERE articulo_id=? ORDER BY principal DESC,id', (articulo_id,))]
         # Sólo se puede seleccionar una URL que pertenezca al artículo real.
         if url_compra is not None and not isinstance(url_compra, str):
             raise ValueError('La tienda seleccionada no es válida.')
@@ -624,6 +670,16 @@ def add_shopping_line(lista_id, inventario_id, articulo_id, cantidad, url_compra
             raise ValueError('La página elegida ya no pertenece a este recambio. Revisa las tiendas.')
         if links and not selected_url:
             raise ValueError('Elige la página web en la que quieres comprar este recambio.')
+        envio_cents = dinero_centimos(envio, 'Envío de tienda')
+        if envio_cents is not None and not selected_url:
+            raise ValueError('El envío necesita una tienda seleccionada.')
+        chosen = next((link for link in links if link['url'] == selected_url), None)
+        price_cents = chosen['precio_centimos'] if chosen else None
+        # El coste de envío se guarda una sola vez por dominio y lista.
+        if envio_cents is not None:
+            db.execute("""INSERT INTO lista_envios(lista_id,dominio,envio_centimos) VALUES(?,?,?)
+                          ON CONFLICT(lista_id,dominio) DO UPDATE SET envio_centimos=excluded.envio_centimos""",
+                       (lista_id, dominio_tienda(selected_url), envio_cents))
         # Dos tiendas distintas generan dos entradas independientes en una misma lista.
         # Una misma pieza y tienda suman cantidad, sin tocar el catálogo.
         for prior in db.execute('''SELECT id,cantidad,enlaces_json FROM lista_lineas WHERE lista_id=?
@@ -646,12 +702,12 @@ def add_shopping_line(lista_id, inventario_id, articulo_id, cantidad, url_compra
             cur = db.execute('''INSERT INTO lista_lineas(
                 lista_id,origen_inventario,origen_inventario_id,origen_articulo_id,
                 titulo,descripcion,referencia,referencia_tienda,marca,categoria,
-                observaciones,foto,enlaces_json,cantidad,creado)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
+                observaciones,foto,enlaces_json,cantidad,creado,precio_centimos)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
                 lista_id, inv['nombre'], inventario_id, articulo_id,
                 row['titulo'], row['descripcion'], row['referencia'], row['referencia_tienda'],
                 row['marca'], row['categoria'], row['observaciones'], photo_new,
-                json.dumps(links,ensure_ascii=False), cantidad, now()))
+                json.dumps(links,ensure_ascii=False), cantidad, now(), price_cents))
         except Exception:
             if photo_new:
                 (PHOTOS / photo_new).unlink(missing_ok=True)
@@ -667,6 +723,42 @@ def set_shopping_quantity(lista_id, linea_id, cantidad):
         cur = db.execute('UPDATE lista_lineas SET cantidad=? WHERE id=? AND lista_id=?', (cantidad, linea_id, lista_id))
         if not cur.rowcount:
             raise ValueError('La pieza ya no está en esta lista.')
+    return {'ok': True}
+
+
+def set_shopping_price(lista_id, linea_id, precio):
+    validar_id(lista_id, 'Lista')
+    validar_id(linea_id, 'Pieza')
+    cents = dinero_centimos(precio, 'Precio por unidad')
+    with DB_LOCK, connect() as db:
+        cur = db.execute('UPDATE lista_lineas SET precio_centimos=? WHERE id=? AND lista_id=?',
+                         (cents, linea_id, lista_id))
+        if not cur.rowcount:
+            raise ValueError('La pieza ya no está en esta lista.')
+    return {'ok': True}
+
+
+def set_shopping_shipping(lista_id, url, envio):
+    validar_id(lista_id, 'Lista')
+    if not isinstance(url, str):
+        raise ValueError('Tienda no válida.')
+    domain = dominio_tienda(url)
+    cents = dinero_centimos(envio, 'Gasto de envío', permitir_vacio=False)
+    with DB_LOCK, connect() as db:
+        if not db.execute('SELECT 1 FROM listas_compra WHERE id=?', (lista_id,)).fetchone():
+            raise ValueError('La lista no existe.')
+        rows = db.execute('SELECT enlaces_json FROM lista_lineas WHERE lista_id=?', (lista_id,)).fetchall()
+        domains = {
+            dominio_tienda(link['url'])
+            for row in rows
+            for link in json.loads(row['enlaces_json'])
+            if link.get('seleccionada') and link.get('url')
+        }
+        if domain not in domains:
+            raise ValueError('Esta tienda no está seleccionada en la lista.')
+        db.execute("""INSERT INTO lista_envios(lista_id,dominio,envio_centimos) VALUES(?,?,?)
+                      ON CONFLICT(lista_id,dominio) DO UPDATE SET envio_centimos=excluded.envio_centimos""",
+                   (lista_id, domain, cents))
     return {'ok': True}
 
 
