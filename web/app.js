@@ -2,6 +2,10 @@
   'use strict';
   const token = document.querySelector('meta[name="inventario-token"]').content;
   const $ = id => document.getElementById(id);
+  const euros = cents => cents == null ? 'Sin precio' : (cents / 100).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+  const eurosEdit = cents => cents == null ? '' : (cents / 100).toFixed(2);
+  const shopDomain = url => { try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
+
   const itemFields = ['titulo', 'marca', 'categoria', 'referencia', 'referencia_tienda', 'descripcion', 'observaciones'];
   let articles = [], inventories = [], selected = null, editing = null, photoData = '', photoRemoved = false, dirty = false;
   let activeInventoryId = null, selectedInventoryId = null;
@@ -132,20 +136,26 @@
       const anchor = document.createElement('a'); anchor.className = 'shop'; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer'; anchor.href = link.url;
       anchor.append(textNode('span', '▣', 'shop-icon'));
       const info = document.createElement('div'); info.className = 'shop-copy'; info.append(textNode('strong', link.tienda || 'Abrir tienda'));
-      info.append(textNode('small', link.url)); anchor.append(info, textNode('span', '↗', 'shop-arrow')); shops.append(anchor);
+      info.append(textNode('small', link.url));
+      info.append(textNode('b', link.precio_centimos == null ? 'Precio sin indicar' : 'Precio: ' + euros(link.precio_centimos), 'price-label'));
+      anchor.append(info, textNode('span', '↗', 'shop-arrow')); shops.append(anchor);
     }
   }
 
-  function addShopRow(shop = '', url = '') {
+  function addShopRow(shop = '', url = '', precio = null) {
     const line = document.createElement('div'); line.className = 'shop-field';
     const name = document.createElement('label'); name.textContent = 'Tienda';
     const n = document.createElement('input'); n.type = 'text'; n.maxLength = 100; n.placeholder = 'Nombre de tienda'; n.value = shop; name.append(n);
     const link = document.createElement('label'); link.textContent = 'Enlace del producto';
     const u = document.createElement('input'); u.type = 'url'; u.maxLength = 2000; u.placeholder = 'https://…'; u.value = url; link.append(u);
+    const price = document.createElement('label'); price.textContent = 'Precio de esta tienda (€)';
+    const p = document.createElement('input'); p.type = 'text'; p.inputMode = 'decimal'; p.maxLength = 12;
+    p.placeholder = 'Ej. 12,95'; p.value = eurosEdit(precio); p.setAttribute('aria-label', 'Precio de esta tienda en euros');
+    price.append(p);
     const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn subtle'; remove.textContent = '×'; remove.title = 'Quitar esta tienda';
     remove.addEventListener('click', () => { line.remove(); dirty = true; });
-    n.addEventListener('input', () => dirty = true); u.addEventListener('input', () => dirty = true);
-    line.append(name, link, remove); $('shopFields').append(line);
+    n.addEventListener('input', () => dirty = true); u.addEventListener('input', () => dirty = true); p.addEventListener('input', () => dirty = true);
+    line.append(name, link, price, remove); $('shopFields').append(line);
   }
 
   function setPhoto(url = '') {
@@ -159,7 +169,7 @@
     form.reset(); $('shopFields').replaceChildren(); setMessage('importMessage', ''); setMessage('formMessage', '');
     $('dialogTitle').textContent = a ? 'Editar recambio' : 'Nuevo recambio';
     for (const f of itemFields) form.elements.namedItem(f).value = a?.[f] || '';
-    if (a?.enlaces?.length) { for (const x of a.enlaces) addShopRow(x.tienda, x.url); } else addShopRow();
+    if (a?.enlaces?.length) { for (const x of a.enlaces) addShopRow(x.tienda, x.url, x.precio_centimos); } else addShopRow();
     setPhoto(a?.foto_url || ''); $('overlay').classList.remove('hidden'); refreshInventoryLabels();
     form.elements.namedItem('titulo').focus();
   }
@@ -192,7 +202,7 @@
     const data = { id: editing, inventario_id: activeInventoryId };
     for (const f of itemFields) data[f] = form.elements.namedItem(f).value;
     data.enlaces = [...$('shopFields').querySelectorAll('.shop-field')].map(line => {
-      const [shop, url] = line.querySelectorAll('input'); return { tienda: shop.value, url: url.value };
+      const [shop, url, precio] = line.querySelectorAll('input'); return { tienda: shop.value, url: url.value, precio: precio.value.trim() };
     });
     if (photoData) data.foto_data = photoData;
     if (photoRemoved) data.quitar_foto = true;
@@ -559,6 +569,11 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
     if (!response.ok) throw new Error(data.error || 'No se pudo abrir la lista.');
     $('shoppingTitle').textContent = data.lista.nombre;
     const lines = data.lineas;
+    const envioByDomain = new Map((data.envios || []).map(x => [x.dominio, x.envio_centimos]));
+    const activeShops = new Map();
+    let totalPiezas = 0;
+    let numSinPrecio = 0;
+
     $('shoppingCount').textContent = `${lines.length} artículos · ${lines.reduce((sum, line) => sum + line.cantidad, 0)} unidades a comprar`;
     const container = $('shoppingLines'); container.replaceChildren();
     if (!lines.length) {
@@ -577,12 +592,19 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
       if (line.descripcion) main.append(textNode('small', line.descripcion));
       const allShops = line.enlaces || [];
       const chosenShop = allShops.find(link => link.seleccionada) || allShops[0] || null;
+      if (line.precio_centimos == null) numSinPrecio++;
+      else totalPiezas += line.precio_centimos * line.cantidad;
+      if (chosenShop?.url) {
+        const domain = shopDomain(chosenShop.url);
+        if (domain && !activeShops.has(domain)) activeShops.set(domain, chosenShop.url);
+      }
       if (chosenShop) {
         const chosen = document.createElement('div'); chosen.className = 'shopping-line-chosen';
         chosen.append(textNode('span', 'WEB ELEGIDA PARA COMPRAR', 'shopping-line-chosen-label'));
         const a = document.createElement('a'); a.href = chosenShop.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
         a.append(textNode('strong', chosenShop.tienda || new URL(chosenShop.url).hostname), textNode('span', ' ↗'));
         chosen.append(a, textNode('small', chosenShop.url, 'shopping-shop-url'));
+        chosen.append(textNode('span', 'Precio seleccionado: ' + euros(line.precio_centimos), 'price-label'));
         main.append(chosen);
       } else {
         main.append(textNode('small', 'Sin web de compra guardada.', 'shopping-muted'));
@@ -598,7 +620,19 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
       const controls = document.createElement('div'); controls.className = 'shopping-line-controls';
       const label = document.createElement('label'); label.textContent = 'Cantidad a comprar';
       const input = document.createElement('input'); input.type = 'number'; input.min = '1'; input.max = '100000'; input.step = '1'; input.value = line.cantidad; label.append(input);
+      const unit = document.createElement('label'); unit.textContent = 'Precio unidad (€)';
+      const unitInput = document.createElement('input'); unitInput.type = 'text'; unitInput.inputMode = 'decimal';
+      unitInput.value = eurosEdit(line.precio_centimos); unitInput.placeholder = 'Sin precio'; unit.append(unitInput);
       const message = textNode('span', '', 'shopping-muted');
+      unitInput.addEventListener('change', async () => {
+        unitInput.disabled = true; message.textContent = 'Guardando precio…';
+        try {
+          await api('/api/listas/precio', { lista_id: currentListId, linea_id: line.id, precio: unitInput.value.trim() });
+          await loadShoppingLists(currentListId);
+        } catch (err) { unitInput.value = eurosEdit(line.precio_centimos); message.textContent = err.message; }
+        finally { unitInput.disabled = false; }
+      });
+      const subtotal = textNode('span', line.precio_centimos == null ? 'Subtotal: sin precio' : 'Subtotal: ' + euros(line.precio_centimos * line.cantidad), 'line-subtotal');
       input.addEventListener('change', async () => {
         const count = Number(input.value);
         if (!Number.isInteger(count) || count < 1 || count > 100000) {
@@ -621,8 +655,38 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
           await loadShoppingLists(currentListId);
         } catch (err) { alert(err.message); }
       });
-      controls.append(label, message, remove); card.append(photo, main, controls); container.append(card);
+      controls.append(label, unit, subtotal, message, remove); card.append(photo, main, controls); container.append(card);
     }
+    let totalEnvios = 0;
+    const shipments = document.createElement('section'); shipments.className = 'shopping-shipping';
+    shipments.append(textNode('h3', 'Gastos de envío por tienda'));
+    if (!activeShops.size) shipments.append(textNode('p', 'No hay tiendas seleccionadas.', 'shopping-muted'));
+    for (const [domain, url] of activeShops) {
+      const cents = envioByDomain.get(domain) ?? 0;
+      totalEnvios += cents;
+      const row = document.createElement('div'); row.className = 'shopping-shipping-row';
+      const name = textNode('span', domain);
+      const label = document.createElement('label'); label.textContent = 'Envío (€)';
+      const input = document.createElement('input'); input.type = 'text'; input.inputMode = 'decimal';
+      input.value = eurosEdit(cents); input.placeholder = '0,00'; label.append(input);
+      const status = textNode('small', '', 'shopping-muted');
+      input.addEventListener('change', async () => {
+        input.disabled = true; status.textContent = 'Guardando…';
+        try {
+          await api('/api/listas/envio', { lista_id: currentListId, url, envio: input.value.trim() || '0' });
+          await loadShoppingLists(currentListId);
+        } catch (err) { input.value = eurosEdit(cents); status.textContent = err.message; }
+        finally { input.disabled = false; }
+      });
+      row.append(name, label, status); shipments.append(row);
+    }
+    shipments.append(textNode('p', 'Cada tienda suma su envío una sola vez, aunque compres varias piezas allí.', 'shopping-muted'));
+    const totals = document.createElement('div'); totals.className = 'shopping-totals';
+    totals.append(textNode('div', 'Recambios: ' + euros(totalPiezas)));
+    totals.append(textNode('div', 'Envíos: ' + euros(totalEnvios)));
+    totals.append(textNode('strong', 'TOTAL: ' + euros(totalPiezas + totalEnvios)));
+    if (numSinPrecio) totals.append(textNode('small', `Total provisional: hay ${numSinPrecio} ${numSinPrecio === 1 ? 'recambio sin precio' : 'recambios sin precio'}.`, 'shopping-totals-warning'));
+    container.append(shipments, totals);
   }
 
   function openListName(mode) {
@@ -766,6 +830,7 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
     const a = listAddArticles.find(item => item.id === pieceId);
     $('listAddPreview').classList.toggle('hidden', !a);
     $('listAddShops').replaceChildren();
+    $('listAddShippingLabel').classList.toggle('hidden', !a?.enlaces?.length);
     $('listAddSubmit').disabled = !a;
     if (!a) return;
     $('listAddPieceTitle').textContent = a.titulo;
@@ -789,6 +854,7 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
       const info = document.createElement('span'); info.className = 'list-add-shop-info';
       info.append(textNode('strong', shop.tienda || new URL(shop.url).hostname));
       info.append(textNode('span', shop.url, 'list-add-shop-url'));
+      info.append(textNode('b', shop.precio_centimos == null ? 'Precio sin indicar' : 'Precio unidad: ' + euros(shop.precio_centimos), 'price-label'));
       label.append(radio, info);
       const open = document.createElement('a'); open.href = shop.url; open.target = '_blank'; open.rel = 'noopener noreferrer';
       open.className = 'list-add-shop-open'; open.textContent = 'Abrir web ↗';
@@ -833,6 +899,7 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
     if (!inventories.length) { alert('Primero debes crear un catálogo y guardar recambios.'); return; }
     $('listAddInventory').value = String(activeInventoryId || inventories[0].id);
     $('listAddQuantity').value = '1';
+    $('listAddShipping').value = '';
     closeAddArticlePopup();
     $('listAddOverlay').classList.remove('hidden');
     await updateAddArticleSelect(fromCatalog ? selected : null);
@@ -854,7 +921,8 @@ Antes se creará una copia de seguridad. ¿Confirmas?`)) return;
       if (listAddArticles.find(item => item.id === articulo_id)?.enlaces?.length && !url_compra) {
         setMessage('listAddMessage', 'Elige la web donde comprarás este recambio.', 'error'); return;
       }
-      await api('/api/listas/anadir', { lista_id, inventario_id, articulo_id, cantidad, url_compra });
+      await api('/api/listas/anadir', { lista_id, inventario_id, articulo_id, cantidad, url_compra,
+        envio: $('listAddShipping').value.trim() });
       closeAddArticlePopup();
       $('listAddOverlay').classList.add('hidden');
       currentListId = lista_id;
