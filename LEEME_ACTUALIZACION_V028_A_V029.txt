@@ -1,0 +1,48 @@
+RECAMBIOS V0.2.9 - ACTUALIZACION DESDE V0.2.8
+=================================================
+ENTREGA: ACTUALIZACION PARA WINDOWS.
+ORIGEN: Recambios V0.2.8 instalada con Inno Setup en
+        %LOCALAPPDATA%\Programs\Recambios
+DESTINO: Recambios V0.2.9 (precio por tienda, envío y selector fotográfico).
+
+IMPORTANTE:
+- Esta descarga NO contiene un EXE ya compilado.
+- Prepara y ejecuta el instalador dentro de tu Windows (PyInstaller + Inno Setup 6).
+- Requiere Python 3.11 o superior, 64 bits, Inno Setup 6 y conexión a Internet
+  para dependencias declaradas y, si falta, el instalador oficial de WebView2.
+- NO hay que desinstalar previamente la V0.2.8.
+- Nunca borres %LOCALAPPDATA%\Recambios\Datos.
+- El nuevo instalador conserva exactamente el mismo AppId y ruta de datos.
+
+PASOS:
+1. Desde Recambios instalado, haz «Copia de seguridad» y guarda su ZIP
+   fuera de la carpeta del programa, como protección adicional.
+2. Cierra completamente Recambios.exe.
+3. Descomprime TODO este paquete a una carpeta NUEVA de Windows.
+4. Ejecuta ACTUALIZAR_DESDE_V028_WINDOWS.bat.
+5. Se comprobará que la V0.2.8 está instalada; se creará una copia preventiva
+   en %LOCALAPPDATA%\Recambios\Copias_antes_de_actualizar.
+6. Se generará el instalador y luego se abrirá para que lo instales encima.
+7. Abre Recambios y prueba catálogo, enlaces, fotografías, listas, precios,
+   envíos y copia de seguridad.
+
+CAMBIOS:
+- Precio en euros para cada tienda de cada artículo (pueden ser distintos).
+- En selector de Mis Listas se ve foto y tienda con su precio.
+- Gasto de envío editable por tienda y por lista, contabilizado una vez.
+- Cantidad de compra x precio + envíos = total; avisa si faltan precios.
+- Copias ZIP incluyen precios, envíos y el resto de datos.
+- Se corrige la recuperación de listas sobrescritas con gastos de envío.
+- Migración local de SQLite no destructiva, en primera ejecución.
+
+DATOS:
+Version instalada: %LOCALAPPDATA%\Recambios\Datos
+Pruebas anteriores: %LOCALAPPDATA%\Recambios_Pruebas\Datos (NO se tocan).
+La copia preventiva es un ZIP de la carpeta Datos para recuperación MANUAL.
+La copia que ofrece la aplicación sirve para recuperación desde su propia interfaz.
+
+RECUPERACION:
+Si aparece un error, NO borres la carpeta Datos. Conserva la V0.2.8 y la
+copia preventiva; la V0.2.9 no se declara aprobada hasta probar en Windows.
+
+Sin firma digital Windows puede avisar de SmartScreen.
