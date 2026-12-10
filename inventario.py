@@ -789,19 +789,21 @@ def archive_backup():
             settings = [dict(r) for r in snapshot.execute('SELECT * FROM ajustes ORDER BY clave')]
             listas = [dict(r) for r in snapshot.execute('SELECT * FROM listas_compra ORDER BY id')]
             lista_lineas = [dict(r) for r in snapshot.execute('SELECT * FROM lista_lineas ORDER BY id')]
+            envios = [dict(r) for r in snapshot.execute('SELECT * FROM lista_envios ORDER BY lista_id,dominio')]
             sqlite_bytes = snapshot.serialize()
         finally:
             snapshot.close()
         with ZipFile(memory, 'w', ZIP_DEFLATED, compresslevel=6) as z:
             z.writestr('inventario.sqlite3', sqlite_bytes)
             z.writestr('inventario.json', json.dumps({
-                'formato': 3,
+                'formato': 4,
                 'inventarios': inventories,
                 'ajustes': settings,
                 'articulos': items,
                 'enlaces': links,
                 'listas': listas,
                 'lista_lineas': lista_lineas,
+                'envios': envios,
             }, ensure_ascii=False, indent=2))
             for img in sorted({r['foto'] for r in items if r['foto']} | {r['foto'] for r in lista_lineas if r['foto']}):
                 f = PHOTOS / img
@@ -827,7 +829,7 @@ def inspect_backup(archive_bytes):
             if z.getinfo('inventario.json').file_size > 20 * 1024 * 1024:
                 raise ValueError('La lista de recambios de esta copia es demasiado grande.')
             source = json.loads(z.read('inventario.json').decode('utf-8'))
-            if not isinstance(source, dict) or source.get('formato') not in (1, 2, 3):
+            if not isinstance(source, dict) or source.get('formato') not in (1, 2, 3, 4):
                 raise ValueError('Formato de copia de seguridad no admitido.')
             inventories = source.get('inventarios')
             items = source.get('articulos')
@@ -858,8 +860,9 @@ def inspect_backup(archive_bytes):
                 raw_url = link.get('url', '')
                 if not isinstance(raw_url, str):
                     raise ValueError('Enlace incorrecto en la copia.')
+                cents = validar_centimos(link.get('precio_centimos'), 'Precio de tienda')
                 links_by_item.setdefault(link['articulo_id'], []).append((
-                    str(link.get('tienda') or '')[:100], check_external_url(raw_url)))
+                    str(link.get('tienda') or '')[:100], check_external_url(raw_url), cents))
                 if len(links_by_item[link['articulo_id']]) > 8:
                     raise ValueError('Hay demasiados enlaces en un artículo de la copia.')
             if not isinstance(source.get('listas', []), list) or not isinstance(source.get('lista_lineas', []), list):
@@ -878,6 +881,7 @@ def inspect_backup(archive_bytes):
                 if line.get('lista_id') not in source_lists:
                     raise ValueError('Hay piezas de listas sin lista válida.')
                 validar_cantidad(line.get('cantidad'))
+                validar_centimos(line.get('precio_centimos'), 'Precio de lista')
                 if not isinstance(line.get('titulo'), str) or not line['titulo'].strip():
                     raise ValueError('Hay una pieza de lista sin descripción.')
                 for field in ('origen_inventario', 'descripcion', 'referencia', 'referencia_tienda',
@@ -897,6 +901,7 @@ def inspect_backup(archive_bytes):
                     if not isinstance(link, dict) or not isinstance(link.get('tienda'), str):
                         raise ValueError('Enlace de lista incorrecto.')
                     check_external_url(link.get('url', ''))
+                    validar_centimos(link.get('precio_centimos'), 'Precio de enlace de lista')
                 source_lines[line['id']] = line
             if len(source_lines) > 20000:
                 raise ValueError('Hay demasiadas piezas en las listas de la copia.')
@@ -917,13 +922,24 @@ def inspect_backup(archive_bytes):
     except (BadZipFile, OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError) as exc:
         raise ValueError('El ZIP no es una copia válida o está dañado.') from exc
 
+    envios = source.get('envios', [])
+    if not isinstance(envios, list) or len(envios) > 5000:
+        raise ValueError('Los gastos de envío de la copia no son válidos.')
+    for fee in envios:
+        if not isinstance(fee, dict) or fee.get('lista_id') not in source_lists:
+            raise ValueError('Hay gastos de envío sin lista válida.')
+        if not isinstance(fee.get('dominio'), str) or not re.fullmatch(r'[a-z0-9.-]{1,253}', fee['dominio']):
+            raise ValueError('Dominio de tienda incorrecto en la copia.')
+        validar_centimos(fee.get('envio_centimos'), 'Gastos de envío')
+        if fee['envio_centimos'] is None:
+            raise ValueError('Gasto de envío vacío en la copia.')
     if len({name.casefold() for name in old_names.values()}) != len(old_names):
         raise ValueError("La copia contiene inventarios con nombres repetidos.")
-    return old_names, source_items, links_by_item, photo_blobs, source_lists, source_lines
+    return old_names, source_items, links_by_item, photo_blobs, source_lists, source_lines, envios
 
 
 def preview_backup(archive_bytes):
-    old_names, source_items, _, _, source_lists, source_lines = inspect_backup(archive_bytes)
+    old_names, source_items, _, _, source_lists, source_lines, _ = inspect_backup(archive_bytes)
     with DB_LOCK, connect() as db:
         existing = {r['nombre'].casefold(): dict(r) for r in db.execute('SELECT id,nombre FROM inventarios')}
         counts = {r['inventario_id']: r['n'] for r in db.execute('SELECT inventario_id, COUNT(*) n FROM articulos GROUP BY inventario_id')}
@@ -955,7 +971,7 @@ def restore_backup(archive_bytes, options=None, huella=None):
     """
     if not huella or hashlib.sha256(archive_bytes).hexdigest() != huella:
         raise ValueError('La copia ha cambiado; vuelve a seleccionarla.')
-    old_names, source_items, links_by_item, photo_blobs, source_lists, source_lines = inspect_backup(archive_bytes)
+    old_names, source_items, links_by_item, photo_blobs, source_lists, source_lines, envios = inspect_backup(archive_bytes)
     if not isinstance(options, dict):
         raise ValueError('Debes confirmar cómo recuperar los inventarios.')
     written = []
@@ -1073,9 +1089,9 @@ def restore_backup(archive_bytes, options=None, huella=None):
                         mapping[item['inventario_id']], title[:200], description[:2000], ref[:80],
                         shop_ref[:80], brand[:80], cat[:100], notes[:2000],
                         new_photos.get(item.get('foto', ''), ''), stamp, stamp))
-                    for j, (shop, url) in enumerate(links_by_item.get(old_item_id, [])):
-                        db.execute('INSERT INTO enlaces(articulo_id,tienda,url,principal) VALUES (?,?,?,?)',
-                                   (cur.lastrowid, shop, url, int(j == 0)))
+                    for j, (shop, url, price) in enumerate(links_by_item.get(old_item_id, [])):
+                        db.execute('INSERT INTO enlaces(articulo_id,tienda,url,principal,precio_centimos) VALUES (?,?,?,?,?)',
+                                   (cur.lastrowid, shop, url, int(j == 0), price))
                 for line in source_lines.values():
                     keys = ('titulo', 'descripcion', 'referencia', 'referencia_tienda',
                             'marca', 'categoria', 'observaciones', 'origen_inventario')
@@ -1085,12 +1101,15 @@ def restore_backup(archive_bytes, options=None, huella=None):
                     db.execute('''INSERT INTO lista_lineas(lista_id, origen_inventario,
                         origen_inventario_id, origen_articulo_id, titulo, descripcion, referencia,
                         referencia_tienda, marca, categoria, observaciones, foto,
-                        enlaces_json, cantidad, creado) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
+                        enlaces_json, cantidad, creado, precio_centimos) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
                         list_mapping[line['lista_id']], fields[7][:60], None, None,
                         fields[0][:200], fields[1][:2000], fields[2][:80], fields[3][:80],
                         fields[4][:80], fields[5][:100], fields[6][:2000],
                         new_photos.get(line.get('foto', ''), ''), line.get('enlaces_json', '[]'),
-                        line['cantidad'], now()))
+                        line['cantidad'], now(), line.get('precio_centimos')))
+                for fee in envios:
+                    db.execute('INSERT INTO lista_envios(lista_id,dominio,envio_centimos) VALUES(?,?,?)',
+                               (list_mapping[fee['lista_id']], fee['dominio'], fee['envio_centimos']))
                 if mapping:
                     set_active_inventory(db, next(iter(mapping.values())))
                 db.commit()
@@ -1259,9 +1278,13 @@ class Handler(BaseHTTPRequestHandler):
                 result = delete_shopping_list(data.get('id'))
             elif route == '/api/listas/anadir':
                 result = add_shopping_line(data.get('lista_id'), data.get('inventario_id'),
-                                           data.get('articulo_id'), data.get('cantidad'), data.get('url_compra'))
+                                           data.get('articulo_id'), data.get('cantidad'), data.get('url_compra'), data.get('envio'))
             elif route == '/api/listas/cantidad':
                 result = set_shopping_quantity(data.get('lista_id'), data.get('linea_id'), data.get('cantidad'))
+            elif route == '/api/listas/precio':
+                result = set_shopping_price(data.get('lista_id'), data.get('linea_id'), data.get('precio'))
+            elif route == '/api/listas/envio':
+                result = set_shopping_shipping(data.get('lista_id'), data.get('url'), data.get('envio'))
             elif route == '/api/listas/quitar':
                 result = remove_shopping_line(data.get('lista_id'), data.get('linea_id'))
             elif route == '/api/importar':
